@@ -10,6 +10,7 @@ use Database\Seeders\CompetencySeeder;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
@@ -271,6 +272,8 @@ class AdminSystemResetTest extends TestCase
         Sanctum::actingAs($admin);
         $this->seed(CompetencySeeder::class);
         $teacher->createToken('preserved-token');
+        config(['omr.institution' => 'reset-test-school']);
+        $this->assertSame(0, Artisan::call('omr:token:issue'));
         DB::table('password_reset_tokens')->insert(['email' => $teacher->email, 'token' => 'preserved-reset-token']);
         DB::table('sessions')->insert(['id' => 'preserved-session', 'user_id' => $teacher->id, 'payload' => 'session-data', 'last_activity' => time()]);
         DB::table('cache')->insert(['key' => 'google-oauth-test', 'value' => 'oauth-data', 'expiration' => time() + 300]);

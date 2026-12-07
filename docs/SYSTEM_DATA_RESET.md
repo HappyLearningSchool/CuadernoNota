@@ -24,6 +24,7 @@ agrega automáticamente al borrado: bloquea el proceso hasta revisar su finalida
 | `academic_years` | Configuración de los años escolares. |
 | `periods` | FK `academic_year_id → academic_years.id`; fechas, nombres y estados conservados. |
 | `personal_access_tokens` | Autenticación Sanctum; relación polimórfica `tokenable_type/tokenable_id`, sin FK física. |
+| `omr_clients` | Identidad institucional de OMR vinculada a sus tokens de acceso. |
 | `sessions` | Sesiones; `user_id` tiene índice, no FK física. |
 | `password_reset_tokens` | Recuperación de contraseña por correo. |
 | `competencies` | Configuración técnica fija de evaluación C1/C2/C3. |

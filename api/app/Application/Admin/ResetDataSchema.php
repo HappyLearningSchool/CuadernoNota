@@ -43,6 +43,7 @@ class ResetDataSchema
         'job_batches' => 'Registro técnico de lotes de trabajos',
         'jobs' => 'Cola técnica de trabajos',
         'migrations' => 'Migraciones',
+        'omr_clients' => 'Identidad institucional de OMR',
         'password_reset_tokens' => 'Recuperación de contraseñas',
         'periods' => 'Períodos escolares',
         'personal_access_tokens' => 'Tokens de acceso',

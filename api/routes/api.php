@@ -18,6 +18,8 @@ use App\Infrastructure\Http\Controllers\Docente\GradeController;
 use App\Infrastructure\Http\Controllers\Docente\ObservationController;
 use App\Infrastructure\Http\Controllers\Docente\RiskController;
 use App\Infrastructure\Http\Controllers\GoogleAuthController;
+use App\Infrastructure\Http\Controllers\Integrations\OmrController;
+use App\Infrastructure\Http\Middleware\AuthorizeOmr;
 use Illuminate\Support\Facades\Route;
 
 // ── Rutas públicas ────────────────────────────────────────────────────────────
@@ -28,6 +30,13 @@ Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword']);
 Route::get('/auth/google/redirect', [GoogleAuthController::class, 'redirect']);
 Route::get('/auth/google/callback', [GoogleAuthController::class, 'callback']);
 Route::post('/auth/google/exchange', [GoogleAuthController::class, 'exchange']);
+
+Route::prefix('integrations/omr')->name('omr.')->middleware(AuthorizeOmr::class)->group(function () {
+    Route::get('/courses/{courseOfferingId}/roster', [OmrController::class, 'roster'])
+        ->where('courseOfferingId', '[1-9][0-9]{0,18}')
+        ->name('roster');
+    Route::get('/teacher-assignments', [OmrController::class, 'assignments'])->name('assignments');
+});
 
 // ── Rutas autenticadas ────────────────────────────────────────────────────────
 Route::middleware('auth:sanctum')->group(function () {

@@ -122,6 +122,8 @@ Ejemplo típico de validación:
 
 ## 4. Autenticación, roles y permisos
 
+La aplicación institucional `exam-omr` usa una credencial Bearer independiente con el permiso explícito `integration.omr.read`. Su alcance se limita a las dos consultas de la [integración OMR](#18-integración-omr). La credencial no representa a un usuario ni concede acceso a rutas de sesión, administración, coordinación o docencia.
+
 ### Roles disponibles
 
 | Rol | Acceso actual |
@@ -1128,3 +1130,83 @@ Las áreas de mayor riesgo que deben mantener cobertura son:
 - Variables de ejemplo: `api/.env.example`.
 - Importación CSV: [`docs/importacion-estudiantes.md`](./importacion-estudiantes.md).
 - Restablecimiento de datos: [`docs/SYSTEM_DATA_RESET.md`](./SYSTEM_DATA_RESET.md).
+
+## 18. Integración OMR
+
+Las rutas de esta sección requieren HTTPS en el entorno desplegado, `Accept: application/json` y un token Bearer institucional con `integration.omr.read`. El alcance de datos corresponde a una institución por instalación de Cuaderno Nota, tal como se organizan los datos académicos en el esquema actual. El servidor comprueba que la institución de la credencial coincide con `OMR_INSTITUTION_ID`. Para alojar otra institución se usa otra instalación con sus propios datos y credenciales.
+
+### Padrón vigente de una oferta
+
+`GET /api/integrations/omr/courses/{courseOfferingId}/roster`
+
+`courseOfferingId` es el entero positivo de la oferta, incluida una oferta inactiva cuando se consulta por su ID. La respuesta entrega el padrón completo de esa sección en una sola llamada, ordenado por `student_id`. No hay paginación para este recurso de alcance seccional. Una sección sin matrículas vigentes devuelve `students: []` y `meta.total: 0`.
+
+Ejemplo de respuesta `200` con datos ficticios.
+
+```json
+{
+  "data": {
+    "course_offering": {
+      "id": 125,
+      "subject": {"id": 8, "name": "Matemática"},
+      "section": {"id": 14, "name": "A"},
+      "grade": {"id": 6, "name": "6.º"},
+      "academic_year": {"id": 26, "name": "2026-2027"},
+      "status": "active"
+    },
+    "roster_generated_at": "2026-12-07T12:00:00.000000Z",
+    "students": [
+      {
+        "student_id": 45,
+        "enrollment_id": 320,
+        "name": "Ana",
+        "last_name": "Pérez",
+        "enrollment_no": "00045",
+        "student_active": true,
+        "enrollment_status": "active",
+        "enrolled_at": "2026-09-01",
+        "ended_at": null,
+        "end_reason": null
+      }
+    ],
+    "meta": {"total": 1}
+  }
+}
+```
+
+Los IDs y `meta.total` son enteros. Los nombres son cadenas. `enrollment_no` es una cadena que conserva ceros iniciales o `null` si falta. `student_active` es un booleano. Las fechas de matrícula usan `AAAA-MM-DD`. `ended_at` y `end_reason` pueden ser `null`. `roster_generated_at` es un instante UTC en ISO 8601. La oferta puede estar `active` o `inactive`.
+
+El año escolar se obtiene de la sección registrada en la matrícula. `active` identifica una matrícula vigente, `completed` una matrícula cerrada por traslado y `withdrawn` una retirada. El padrón incluye únicamente matrículas `active`, incluso si el expediente tiene `student_active: false`. Si un estudiante del padrón tiene varias matrículas activas, la solicitud devuelve `409` sin un padrón parcial. OMR debe guardar los datos recibidos y `roster_generated_at` con el examen, porque Cuaderno puede reutilizar un `enrollment_id` al actualizar la matrícula.
+
+### Asignaciones docentes
+
+`GET /api/integrations/omr/teacher-assignments?teacher_id=12&page=1`
+
+Los filtros `teacher_id` y `page` son enteros positivos y opcionales. `page` empieza en 1 y admite hasta 1 000 000. Se devuelven hasta 100 asignaciones por página, ordenadas por ID, con estados `active` e `inactive`. Cada elemento de `data` contiene `teacher_assignment_id`, `teacher_id`, `course_offering_id` (enteros), `status` (cadena) y `course_offering` (el mismo objeto del padrón). `meta` contiene `page`, `per_page` (enteros) y `has_more` (booleano).
+
+El backend de OMR debe verificar que el profesor está autorizado para la oferta y que su asignación sigue activa antes de abrir o administrar un examen. Las sesiones de docentes de Cuaderno consultan sus ofertas activamente asignadas mediante `GET /api/docente/courses`.
+
+### Errores
+
+| HTTP | Situación | Ejemplo de respuesta |
+| --- | --- | --- |
+| `401` | Token ausente, inválido, personal, expirado o revocado | `{"message":"Unauthenticated."}` |
+| `403` | Token institucional sin permiso explícito o de otra institución | `{"message":"Forbidden."}` |
+| `404` | ID de oferta inexistente o malformado | `{"message":"Course offering not found."}` |
+| `409` | Matrículas vigentes incompatibles | `{"message":"Conflicting active enrollments in the roster."}` |
+| `422` | Filtros de asignaciones inválidos | Objeto JSON de validación de Laravel con `message` y `errors`. |
+
+### Emisión, configuración y rotación
+
+1. En Cuaderno Nota, establece `OMR_INSTITUTION_ID` con un identificador estable de la institución en minúsculas, por ejemplo `colegio-demo`. Aplica las migraciones y actualiza la caché de configuración si el despliegue la utiliza.
+2. Desde una consola privada del backend de Cuaderno Nota, ejecuta `php artisan omr:token:issue --days=90`. El plazo admite 1 a 365 días y también queda sujeto a la vida máxima global de Sanctum si se configura. La salida presenta una sola vez el token con formato `ID|secreto`. Cuaderno almacena un hash del secreto. Conserva el ID numérico para revocación y entrega el token completo mediante el gestor de secretos.
+3. En el backend Laravel de OMR, guarda la URL base HTTPS, terminada en `/api`, y el token completo en su gestor de secretos o variables privadas, por ejemplo `CUADERNO_API_URL` y `CUADERNO_OMR_TOKEN`. Léelos desde un archivo de configuración de Laravel y envía el token mediante `Http::acceptJson()->withToken(...)`. Mantén el secreto fuera de Flutter, el navegador, el repositorio, archivos públicos, trazas y logs.
+4. Para rotar, emite un token nuevo, actualiza el secreto en OMR y comprueba una consulta antes de ejecutar `php artisan omr:token:revoke ID_ANTERIOR`. Para revocar de inmediato, ejecuta la revocación directamente. Las siguientes solicitudes con ese token reciben `401`.
+
+Cuaderno registra el evento `omr.access` con la aplicación, ruta, código HTTP e ID de oferta cuando aplica. Cuando identifica la credencial registra también el ID del cliente, la institución y el ID del token. El evento no incluye cabeceras, secretos ni filas de estudiantes.
+
+### Validación en el entorno desplegado
+
+1. Con una sesión administrativa de prueba, verifica `GET /api/admin/students?section_id=ID`, `GET /api/admin/students/ID`, `GET /api/admin/sections?academic_year_id=ID`, `GET /api/admin/academic-years`, `GET /api/admin/academic-years/ID/periods`, `GET /api/admin/teacher-assignments/options`, `GET /api/admin/teacher-assignments` y `GET /api/admin/users?role=teacher`.
+2. Con una sesión docente de prueba, verifica `GET /api/docente/courses` y comprueba que devuelve solo ofertas con asignación activa.
+3. Con la identidad OMR, confirma `200` en las dos rutas de integración y compara el padrón con las matrículas vigentes de la sección de prueba. Confirma `401` sin token y con un token de prueba revocado, y que las rutas administrativas rechazan la credencial OMR.
