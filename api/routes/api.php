@@ -22,6 +22,12 @@ use App\Infrastructure\Http\Controllers\Integrations\OmrController;
 use App\Infrastructure\Http\Middleware\AuthorizeOmr;
 use Illuminate\Support\Facades\Route;
 
+Route::get('/', fn () => response()->json([
+    'name' => config('app.name'),
+    'service' => 'api',
+    'status' => 'ok',
+]));
+
 // ── Rutas públicas ────────────────────────────────────────────────────────────
 Route::post('/auth/login', [AuthController::class, 'login']);
 Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword']);

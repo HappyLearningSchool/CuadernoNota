@@ -16,4 +16,13 @@ class ExampleTest extends TestCase
 
         $response->assertStatus(200);
     }
+
+    public function test_the_api_root_returns_service_information_without_authentication(): void
+    {
+        $this->get('/api')->assertOk()->assertExactJson([
+            'name' => config('app.name'),
+            'service' => 'api',
+            'status' => 'ok',
+        ]);
+    }
 }
