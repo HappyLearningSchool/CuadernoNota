@@ -6,7 +6,7 @@ test('cuatro columnas se guardan en competencias distintas, incluida C4', () => 
   assert.deepEqual(COMPETENCY_KEYS.map(competencyId), [1, 2, 3, 4]);
   assert.throws(() => competencyId('c5'));
 });
-test('promedio exige cuatro notas y cada una pesa 25%', () => {
+test('el promedio exige todas las notas seleccionadas y les da el mismo peso', () => {
   assert.equal(activityAverage(80, 100, 95, 65), 85);
   assert.equal(activityAverage(100, 100, 100, 0), 75);
   assert.equal(activityAverage(0, 0, 0, 0), 0);
@@ -14,5 +14,9 @@ test('promedio exige cuatro notas y cada una pesa 25%', () => {
   for (const missing of [null, undefined, '', NaN, -1, 101]) {
     assert.equal(activityAverage(80, 90, 100, missing), null);
   }
-  assert.equal(activityAverage(80, 90, 100), null);
+  assert.equal(activityAverage(80, 90, 100), 90);
+  assert.equal(activityAverage(80, 90), 85);
+  assert.equal(activityAverage(80), 80);
+  assert.equal(activityAverage(80, null), null);
+  assert.equal(activityAverage(), null);
 });

@@ -375,6 +375,50 @@ class TeacherActivityScoreConsistencyTest extends TestCase
             ->assertOk()->assertJsonPath('weighting.valid', false)->assertJsonPath('weighting.mode', 'weighted');
     }
 
+    public function test_weighted_activities_only_contribute_to_their_selected_competencies(): void
+    {
+        $context = $this->academicContext();
+        Sanctum::actingAs($context['teacher']);
+        $first = $context['activity_id'];
+        $this->patchJson("/api/docente/activities/{$first}", ['competency_ids' => [1]])
+            ->assertOk()->assertJsonPath('activity.competency_ids', [1]);
+        $second = $this->postJson('/api/docente/activities', [
+            'name' => 'Proyecto',
+            'section_id' => $context['section_id'],
+            'subject_id' => $context['subject_id'],
+            'period_id' => $context['period_id'],
+            'competency_ids' => [1, 2, 3, 4],
+        ])->assertCreated()->assertJsonPath('activity.competency_ids', [1, 2, 3, 4])->json('activity.id');
+
+        $this->getJson("/api/docente/activities/{$context['subject_id']}?section_id={$context['section_id']}&period_id={$context['period_id']}")
+            ->assertOk()->assertJsonFragment(['competency_ids' => [1]]);
+
+        $this->putJson('/api/docente/activity-weights', [
+            'section_id' => $context['section_id'],
+            'subject_id' => $context['subject_id'],
+            'period_id' => $context['period_id'],
+            'weights' => [['id' => $first, 'weight' => 20], ['id' => $second, 'weight' => 80]],
+        ])->assertOk();
+
+        $this->postJson('/api/docente/grades/activity-score', $this->scorePayload($context, 2, 90))
+            ->assertUnprocessable()->assertJsonValidationErrors('competency_id');
+        foreach ([1 => 80, 2 => 95, 3 => 85, 4 => 92] as $competencyId => $score) {
+            $this->postJson('/api/docente/grades/activity-score', [
+                ...$this->scorePayload($context, $competencyId, $score),
+                'activity_id' => $second,
+            ])->assertCreated()->assertJsonPath('period_grade', null);
+        }
+        $this->postJson('/api/docente/grades/activity-score', $this->scorePayload($context, 1, 90))
+            ->assertCreated()
+            ->assertJsonPath('period_grade.c1_score', 82)
+            ->assertJsonPath('period_grade.c2_score', 95)
+            ->assertJsonPath('period_grade.c3_score', 85)
+            ->assertJsonPath('period_grade.c4_score', 92);
+
+        $this->patchJson("/api/docente/activities/{$first}", ['competency_ids' => [2]])
+            ->assertUnprocessable()->assertJsonValidationErrors('competency_ids');
+    }
+
     public function test_weighted_mode_requires_unscored_active_activities_and_invalid_totals_do_not_write(): void
     {
         $context = $this->academicContext();

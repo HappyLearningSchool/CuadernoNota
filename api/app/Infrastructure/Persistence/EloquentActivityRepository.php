@@ -33,6 +33,7 @@ class EloquentActivityRepository implements ActivityRepositoryInterface
                 'due_date'    => $a->due_date ? $a->due_date->format('Y-m-d') : null,
                 'weight'      => $a->weight,
                 'weight_configured' => $a->weight_configured,
+                'competency_ids' => $a->assessedCompetencies(),
                 'icon'        => $a->icon ?? 'assignment',
                 'is_base'     => (bool) $a->is_base,
                 'active'      => (bool) $a->active,
@@ -65,6 +66,7 @@ class EloquentActivityRepository implements ActivityRepositoryInterface
             'due_date'         => $data['due_date'] ?? null,
             'weight'           => isset($data['weight']) ? (float) $data['weight'] : null,
             'weight_configured' => isset($data['weight']),
+            'competency_ids' => isset($data['competency_ids']) ? array_map('intval', $data['competency_ids']) : null,
             'period_id'        => $data['period_id'] ?? null,
             'created_by'       => $data['user_id'],
         ]);
@@ -77,6 +79,7 @@ class EloquentActivityRepository implements ActivityRepositoryInterface
             'status'      => $activity->status,
             'due_date'    => $activity->due_date ? $activity->due_date->format('Y-m-d') : null,
             'weight'      => $activity->weight,
+            'competency_ids' => $activity->assessedCompetencies(),
             'icon'        => $activity->icon ?? 'assignment',
             'is_base'     => false,
             'active'      => (bool) $activity->active,

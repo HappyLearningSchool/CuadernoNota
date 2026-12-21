@@ -272,14 +272,17 @@ export default function ActivityGrades() {
   }, [saveAll]);
 
   // Derived stats (live — recalculated from localScores)
-  const calcTotal = activityAverage;
+  const assessedKeys = COMPETENCY_KEYS.filter(
+    (key) => !currentActivity?.competency_ids || currentActivity.competency_ids.includes(competencyId(key))
+  );
+  const calcTotal = (student) => activityAverage(...assessedKeys.map((key) => student[key]));
 
   const numericTotals = localScores
-    .map(s => calcTotal(s.c1, s.c2, s.c3, s.c4))
+    .map(s => calcTotal(s))
     .filter(t => t !== null);
 
   const hasScore = (value) => value !== '' && value !== null && value !== undefined && !Number.isNaN(Number(value));
-  const isComplete = (student) => COMPETENCY_KEYS.every((key) => hasScore(student[key]));
+  const isComplete = (student) => assessedKeys.every((key) => hasScore(student[key]));
   const normalizeSearch = (value) => String(value ?? '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -287,7 +290,7 @@ export default function ActivityGrades() {
     .trim();
   const searchNeedle = normalizeSearch(studentSearch);
   const filteredScores = localScores.filter((student) => {
-    const total = calcTotal(student.c1, student.c2, student.c3, student.c4);
+    const total = calcTotal(student);
     const matchesSearch = !searchNeedle || normalizeSearch(
       `${student.student_name} ${student.enrollment_no ?? ''}`
     ).includes(searchNeedle);
@@ -306,7 +309,7 @@ export default function ActivityGrades() {
       key: 'risk',
       label: 'En riesgo',
       count: localScores.filter((student) => {
-        const total = calcTotal(student.c1, student.c2, student.c3, student.c4);
+        const total = calcTotal(student);
         return total !== null && total < 70;
       }).length,
     },
@@ -530,8 +533,8 @@ export default function ActivityGrades() {
       </section>
 
       {/* Grade entry table */}
-      {activitiesData?.weighting?.mode === 'weighted' && <p className="mb-3 text-xs text-slate-600">Ponderación de esta actividad: {currentActivity?.weight_configured ? `${currentActivity.weight}%` : 'Pendiente'}. {activitiesData.weighting.valid ? 'El cálculo del período requiere las notas de todas las actividades activas.' : 'El reparto de actividades no suma 100% o está incompleto. Ajústalo desde Gestión de actividades; puedes seguir guardando notas.'}</p>}
-      <p className="mb-3 text-xs text-slate-500">Cada actividad requiere C1, C2, C3 y C4. El total es su promedio con igual peso (25% cada una). Puedes guardar el progreso; mientras falte una nota, el total queda pendiente.</p>
+      {activitiesData?.weighting?.mode === 'weighted' && <p className="mb-3 text-xs text-slate-600">Ponderación de esta actividad: {currentActivity?.weight_configured ? `${currentActivity.weight}%` : 'Pendiente'}. {activitiesData.weighting.valid ? 'El cálculo ponderado requiere las notas de las competencias seleccionadas en todas las actividades activas.' : 'El reparto de actividades no suma 100% o está incompleto. Ajústalo desde Gestión de actividades; puedes seguir guardando notas.'}</p>}
+      <p className="mb-3 text-xs text-slate-500">El total es el promedio de las competencias seleccionadas. Puedes guardar el progreso; mientras falte una nota, el total queda pendiente.</p>
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm mb-6">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -539,10 +542,11 @@ export default function ActivityGrades() {
               <tr className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                 <th className="py-4 px-6">Estudiante</th>
                 <th className="py-4 px-4 w-36">Matrícula</th>
-                <th className="py-4 px-4 text-center w-32">C1 Comunicativa</th>
-                <th className="py-4 px-4 text-center w-36">C2 Pensamiento Lógico</th>
-                <th className="py-4 px-4 text-center w-32">C3 Científica</th>
-                <th className="py-4 px-4 text-center w-44">C4 Ética y ciudadanía + Desarrollo personal y espiritual</th>
+                {assessedKeys.map((key) => (
+                  <th key={key} className="py-4 px-4 text-center">
+                    {['C1 Comunicativa', 'C2 Pensamiento Lógico', 'C3 Científica', 'C4 Ética y ciudadanía + Desarrollo personal y espiritual'][competencyId(key) - 1]}
+                  </th>
+                ))}
                 <th className="py-4 px-4 text-center w-28 bg-slate-100/30">Total</th>
                 <th className="py-4 px-6 text-center w-24">Estado</th>
               </tr>
@@ -551,7 +555,7 @@ export default function ActivityGrades() {
 
               {localScores.length === 0 && (
                 <tr>
-                  <td colSpan="8" className="py-14 text-center text-slate-400 text-xs font-semibold">
+                  <td colSpan={4 + assessedKeys.length} className="py-14 text-center text-slate-400 text-xs font-semibold">
                     {isLoadingActivityGrades
                       ? 'Cargando estudiantes...'
                       : period
@@ -563,17 +567,17 @@ export default function ActivityGrades() {
 
               {localScores.length > 0 && filteredScores.length === 0 && (
                 <tr>
-                  <td colSpan="8" className="py-14 text-center text-slate-400 text-xs font-semibold">
+                  <td colSpan={4 + assessedKeys.length} className="py-14 text-center text-slate-400 text-xs font-semibold">
                     No se encontraron estudiantes que coincidan con la búsqueda o el filtro.
                   </td>
                 </tr>
               )}
 
               {filteredScores.map((student) => {
-                const rawTotal  = calcTotal(student.c1, student.c2, student.c3, student.c4);
+                const rawTotal  = calcTotal(student);
                 const totalDisp = rawTotal !== null ? rawTotal.toFixed(1) : '--';
                 const isRisk    = rawTotal !== null && rawTotal < 70;
-                const cellStatuses = COMPETENCY_KEYS.map(
+                const cellStatuses = assessedKeys.map(
                   key => syncStatus[`${saveScope}:${student.student_id}:${key}`]
                 );
                 const status = cellStatuses.includes('sync')
@@ -599,7 +603,7 @@ export default function ActivityGrades() {
                       <span className="font-mono text-[10px] text-slate-400">{student.enrollment_no ?? '—'}</span>
                     </td>
 
-                    {COMPETENCY_KEYS.map((key) => (
+                    {assessedKeys.map((key) => (
                       <td key={key} className="py-3.5 px-4 text-center">
                         <input
                           aria-label={`${key.toUpperCase()} de ${student.student_name}`}

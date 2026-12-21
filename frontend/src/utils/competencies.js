@@ -8,6 +8,6 @@ export function competencyId(key) {
 
 // An incomplete activity is pending, never averaged as three scores or filled with zero.
 export function activityAverage(...scores) {
-  if (scores.length !== 4 || scores.some(value => value === '' || value == null || !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 100)) return null;
-  return scores.reduce((sum, value) => sum + Number(value), 0) / 4;
+  if (scores.length === 0 || scores.some(value => value === '' || value == null || !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 100)) return null;
+  return scores.reduce((sum, value) => sum + Number(value), 0) / scores.length;
 }
