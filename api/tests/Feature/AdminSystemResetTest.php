@@ -300,7 +300,8 @@ class AdminSystemResetTest extends TestCase
         DB::table('period_grades')->insert(['student_id' => 1, 'subject_id' => 1, 'period_id' => 1, 'period_score' => 85, 'approved_by' => $admin->id]);
         DB::table('final_grades')->insert(['student_id' => 1, 'subject_id' => 1, 'academic_year_id' => 1, 'cf' => 85]);
         DB::table('attendances')->insert(['student_id' => 1, 'section_id' => 1, 'user_id' => $teacher->id, 'date' => '2026-08-01', 'code' => 'P']);
-        DB::table('observations')->insert(['student_id' => 1, 'section_id' => 1, 'subject_id' => 1, 'period_id' => 1, 'user_id' => $teacher->id, 'date' => '2026-08-01', 'type' => 'academic', 'description' => 'Test']);
+        $observation = DB::table('observations')->insertGetId(['student_id' => 1, 'section_id' => 1, 'subject_id' => 1, 'period_id' => 1, 'user_id' => $teacher->id, 'date' => '2026-08-01', 'type' => 'academic', 'description' => 'Test']);
+        DB::table('coordinator_observation_reads')->insert(['user_id' => $admin->id, 'observation_id' => $observation, 'read_at' => now()]);
         DB::table('alerts')->insert(['student_id' => 1, 'type' => 'performance', 'message' => 'Test', 'resolved_by' => $admin->id]);
         DB::table('promotion_decisions')->insert(['student_id' => 1, 'academic_year_id' => 1, 'student_enrollment_id' => 1, 'status' => 'promoted', 'destination_section_id' => 2, 'decided_by' => $admin->id]);
         DB::table('grade_review_actions')->insert(['period_id' => 1, 'subject_id' => 1, 'section_id' => 1, 'action' => 'approved', 'performed_by' => $admin->id]);

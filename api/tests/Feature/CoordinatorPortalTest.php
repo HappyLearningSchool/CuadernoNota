@@ -109,12 +109,15 @@ class CoordinatorPortalTest extends TestCase
             $own = $sections[$index]; $other = $sections[1 - $index];
             $this->getJson('/api/coordinador/students')->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $students[$own]);
             $this->getJson('/api/coordinador/student-placements')->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $students[$own]);
-            $this->getJson('/api/coordinador/assignments')->assertOk()->assertJsonCount(1);
+            $gradeId = DB::table('sections')->where('id', $own)->value('grade_id');
+            $this->getJson('/api/coordinador/assignments')->assertOk()
+                ->assertJsonCount(1)->assertJsonPath('0.grade_id', $gradeId);
             $this->getJson("/api/coordinador/reports/{$own}")->assertOk()->assertJsonCount(1, 'grades');
             $this->getJson("/api/coordinador/reports/{$other}")->assertForbidden();
             $payload = ['name' => 'Editado', 'last_name' => 'Prueba', 'enrollment_no' => 'EDIT-'.$index];
-            $this->patchJson("/api/coordinador/students/{$students[$own]}", $payload)->assertOk();
-            $this->patchJson("/api/coordinador/students/{$students[$other]}", $payload)->assertForbidden();
+            $this->patchJson("/api/coordinador/students/{$students[$own]}", $payload)->assertNotFound();
+            $this->patchJson("/api/coordinador/students/{$students[$other]}", $payload)->assertNotFound();
+            $this->patchJson("/api/admin/students/{$students[$own]}", $payload)->assertForbidden();
             $this->deleteJson("/api/admin/students/{$students[$own]}")->assertForbidden();
         }
     }
@@ -127,6 +130,10 @@ class CoordinatorPortalTest extends TestCase
         $other = DB::table('students')->where('section_id', $sections[1])->value('id');
         DB::table('period_grades')->update(['status' => 'official']);
         DB::table('attendances')->insert(['student_id' => $student, 'section_id' => $sections[0], 'subject_id' => $subject, 'user_id' => $coordinator->id, 'date' => '2026-09-01', 'code' => 'T']);
+        DB::table('attendances')->insert([
+            ['student_id' => $student, 'section_id' => $sections[0], 'subject_id' => $subject, 'user_id' => $coordinator->id, 'date' => '2026-08-31', 'code' => 'E'],
+            ['student_id' => $other, 'section_id' => $sections[1], 'subject_id' => $subject, 'user_id' => $coordinator->id, 'date' => '2026-09-02', 'code' => 'A'],
+        ]);
         Sanctum::actingAs($coordinator);
         $this->getJson('/api/coordinador/catalog')->assertOk()->assertJsonCount(1, 'sections')->assertJsonCount(1, 'subjects');
         $this->getJson('/api/coordinador/students')->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $student);
@@ -134,15 +141,22 @@ class CoordinatorPortalTest extends TestCase
         $this->getJson('/api/coordinador/student-placements')->assertOk()->assertJsonCount(0);
         $this->getJson("/api/coordinador/promotions/{$sections[0]}")->assertOk();
         $this->getJson("/api/coordinador/promotions/{$sections[1]}")->assertForbidden();
-        $this->getJson("/api/coordinador/reports/{$sections[0]}")->assertOk()->assertJsonCount(1, 'grades')->assertJsonPath('grades.0.enrollment_no', 'A')->assertJsonPath('attendance.0.code', 'T');
+        $this->getJson("/api/coordinador/reports/{$sections[0]}")->assertOk()
+            ->assertJsonCount(1, 'grades')->assertJsonPath('grades.0.enrollment_no', 'A')
+            ->assertJsonPath('attendance.0.code', 'T')->assertJsonCount(2, 'attendance_days')
+            ->assertJsonPath('attendance_days.0.date', '2026-09-01')
+            ->assertJsonPath('attendance_days.0.late', 1)
+            ->assertJsonPath('attendance_days.1.excused', 1);
+        $this->getJson("/api/coordinador/reports/{$sections[0]}?date=2026-08-31")->assertOk()
+            ->assertJsonPath('attendance.0.code', 'E')->assertJsonCount(2, 'attendance_days');
         $this->getJson("/api/coordinador/reports/{$sections[1]}")->assertForbidden();
         $this->getJson("/api/coordinador/reports/{$sections[0]}?period_id=99999")->assertUnprocessable();
         $payload = ['name' => 'Actualizado', 'last_name' => 'A', 'enrollment_no' => 'A', 'section_id' => $sections[1], 'active' => false];
-        $this->patchJson("/api/coordinador/students/{$student}", $payload)->assertOk();
-        $this->assertDatabaseHas('students', ['id' => $student, 'name' => 'Actualizado', 'section_id' => $sections[0], 'active' => true]);
-        $this->patchJson("/api/coordinador/students/{$other}", $payload)->assertForbidden();
+        $this->patchJson("/api/coordinador/students/{$student}", $payload)->assertNotFound();
+        $this->assertDatabaseHas('students', ['id' => $student, 'name' => 'Estudiante', 'section_id' => $sections[0], 'active' => true]);
+        $this->patchJson("/api/coordinador/students/{$other}", $payload)->assertNotFound();
         $this->deleteJson("/api/admin/students/{$student}")->assertForbidden();
-        $this->deleteJson("/api/coordinador/students/{$student}")->assertStatus(405);
+        $this->deleteJson("/api/coordinador/students/{$student}")->assertNotFound();
         $this->postJson('/api/admin/backups')->assertForbidden();
         $this->postJson('/api/admin/system/reset-data')->assertForbidden();
         DB::table('coordinator_sections')->where('user_id', $coordinator->id)->delete();
@@ -176,6 +190,50 @@ class CoordinatorPortalTest extends TestCase
         DB::table('students')->where('id', $student)->update(['active' => false]);
         $this->getJson("/api/coordinador/sections/{$sections[0]}/students/{$student}")->assertNotFound();
         $this->getJson("/api/coordinador/sections/{$sections[0]}/students")->assertOk()->assertJsonCount(0, 'students');
+    }
+
+    public function test_teacher_observations_notify_only_supervising_coordinators_and_reads_are_individual(): void
+    {
+        $this->travelTo(now()->setDate(2026, 9, 8));
+        extract($this->context());
+        $secondCoordinator = User::factory()->create(['role' => 'coordinator', 'active' => true]);
+        $teacher = User::factory()->create(['role' => 'teacher', 'active' => true]);
+        foreach ([$coordinator, $secondCoordinator] as $recipient) {
+            DB::table('coordinator_sections')->insert(['user_id' => $recipient->id, 'section_id' => $sections[0]]);
+        }
+        DB::table('period_grades')->update(['status' => 'draft']);
+        Sanctum::actingAs($teacher);
+        foreach ($sections as $section) {
+            $offering = DB::table('course_offerings')->where('section_id', $section)->value('id');
+            DB::table('teacher_assignments')->insert(['teacher_id' => $teacher->id, 'course_offering_id' => $offering, 'active' => true]);
+            $studentId = DB::table('students')->where('section_id', $section)->value('id');
+            $this->postJson('/api/docente/observations', [
+                'student_id' => $studentId, 'section_id' => $section, 'subject_id' => $subject,
+                'period_id' => $period, 'date' => '2026-09-08', 'type' => 'academic', 'description' => 'Seguimiento de lectura.',
+            ])->assertCreated();
+        }
+        $path = '/api/coordinador/observation-notifications';
+        $this->getJson("$path/count")->assertForbidden();
+        $visible = DB::table('observations')->where('section_id', $sections[0])->value('id');
+        $hidden = DB::table('observations')->where('section_id', $sections[1])->value('id');
+
+        Sanctum::actingAs($coordinator);
+        $this->getJson("$path/count")->assertOk()->assertJsonPath('unread', 1);
+        $this->getJson($path)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $visible);
+        $this->getJson("$path/$visible")->assertOk()->assertJsonPath('description', 'Seguimiento de lectura.');
+        $this->getJson("$path/$hidden")->assertNotFound();
+        $this->patchJson("$path/$hidden/read")->assertNotFound();
+        $this->patchJson("$path/$visible/read")->assertOk();
+        $this->patchJson("$path/$visible/read")->assertOk();
+        $this->assertDatabaseCount('coordinator_observation_reads', 1);
+        $this->getJson("$path/count")->assertOk()->assertJsonPath('unread', 0);
+        $this->getJson("$path?unread=1")->assertOk()->assertJsonCount(0, 'data');
+
+        Sanctum::actingAs($secondCoordinator);
+        $this->getJson("$path/count")->assertOk()->assertJsonPath('unread', 1);
+        DB::table('coordinator_sections')->where('user_id', $secondCoordinator->id)->delete();
+        $this->getJson("$path/count")->assertOk()->assertJsonPath('unread', 0);
+        $this->getJson("$path/$visible")->assertNotFound();
     }
 
     private function context(): array

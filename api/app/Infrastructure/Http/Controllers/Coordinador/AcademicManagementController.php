@@ -8,21 +8,6 @@ use Illuminate\Support\Facades\DB;
 
 class AcademicManagementController extends Controller
 {
-    public function updateStudent(Request $request, int $studentId)
-    {
-        return DB::transaction(function () use ($request, $studentId) {
-            $student = \App\Infrastructure\Models\Student::where('id', $studentId)->lockForUpdate()->firstOrFail();
-            abort_unless(\App\Infrastructure\Support\CoordinatorScope::allows($request->user()->id, $student->section_id), 403);
-            // Only personal fields: changing section/status requires a separate enrollment workflow.
-            $data = $request->validate([
-                'name' => 'required|string|max:100', 'last_name' => 'required|string|max:100',
-                'enrollment_no' => ['required', 'string', 'max:50', \Illuminate\Validation\Rule::unique('students', 'enrollment_no')->ignore($student->id)],
-            ]);
-            $student->update($data);
-            return response()->json(['message' => 'Datos del estudiante actualizados.']);
-        });
-    }
-
     private function sectionIds(Request $request)
     {
         return \App\Infrastructure\Support\CoordinatorScope::sections($request->user()->id);
@@ -75,8 +60,13 @@ class AcademicManagementController extends Controller
             ->join('sections', 'co.section_id', '=', 'sections.id')->join('grades', 'sections.grade_id', '=', 'grades.id')
             ->join('subjects', 'co.subject_id', '=', 'subjects.id')->join('users', 'ta.teacher_id', '=', 'users.id')
             ->join('academic_years', 'sections.academic_year_id', '=', 'academic_years.id')
-            ->whereIn('sections.id', $this->sectionIds($request))->orderBy('users.name')
-            ->get(['ta.id', 'ta.active', 'users.name as teacher_name', 'subjects.name as subject_name', 'grades.name as grade_name', 'sections.name as section_name', 'sections.shift', 'academic_years.name as year_name']));
+            ->whereIn('sections.id', $this->sectionIds($request))
+            ->orderBy('grades.sort_order')->orderBy('grades.name')->orderBy('grades.id')
+            ->orderByDesc('academic_years.start_date')->orderBy('sections.name')->orderBy('sections.shift')
+            ->orderBy('subjects.name')->orderBy('users.name')->orderBy('ta.id')
+            ->get(['ta.id', 'ta.active', 'users.name as teacher_name', 'subjects.name as subject_name',
+                'grades.id as grade_id', 'grades.name as grade_name', 'sections.name as section_name',
+                'sections.shift', 'academic_years.name as year_name']));
     }
 
     public function reports(Request $request, int $sectionId)
@@ -93,11 +83,17 @@ class AcademicManagementController extends Controller
             ->when($period, fn ($q) => $q->where('pg.period_id', $period->id))
             ->orderBy('students.last_name')->get(['pg.id', 'students.name', 'students.last_name', 'students.enrollment_no', 'subjects.name as subject', 'periods.name as period', 'pg.period_score', 'pg.rp_score']);
         $attendanceQuery = DB::table('attendances')->where('attendances.section_id', $sectionId);
-        $dates = (clone $attendanceQuery)->select('date')->distinct()->orderByDesc('date')->pluck('date');
+        $attendanceDays = (clone $attendanceQuery)->select('date')
+            ->selectRaw("COUNT(CASE WHEN code = 'P' THEN 1 END) AS present,
+                COUNT(CASE WHEN code = 'T' THEN 1 END) AS late,
+                COUNT(CASE WHEN code = 'A' THEN 1 END) AS absent,
+                COUNT(CASE WHEN code = 'E' THEN 1 END) AS excused")
+            ->groupBy('date')->orderByDesc('date')->get();
+        $dates = $attendanceDays->pluck('date');
         $date = $data['date'] ?? $dates->first();
         $attendance = $date === null ? collect() : $attendanceQuery->join('students', 'attendances.student_id', '=', 'students.id')
             ->leftJoin('subjects', 'attendances.subject_id', '=', 'subjects.id')->whereDate('date', $date)->orderBy('students.last_name')
             ->get(['attendances.id', 'students.name', 'students.last_name', 'students.enrollment_no', 'subjects.name as subject', 'attendances.date', 'attendances.code']);
-        return response()->json(compact('grades', 'attendance', 'periods', 'dates', 'date'));
+        return response()->json([...compact('grades', 'attendance', 'periods', 'dates', 'date'), 'attendance_days' => $attendanceDays]);
     }
 }

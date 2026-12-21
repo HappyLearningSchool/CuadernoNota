@@ -73,7 +73,6 @@ export default function Workspace() {
     queryFn: () => getPeriodGrades(subjectId, period.id, sectionId),
     enabled: !!subjectId && !!period?.id && !!sectionId,
     staleTime: 30_000,
-    refetchOnWindowFocus: false,
   });
 
   const lockedGradeStatus = periodLockData?.grades?.find((grade) =>
@@ -81,6 +80,7 @@ export default function Workspace() {
   )?.status;
   const canEditWorkspace = isPeriodOpen && !lockedGradeStatus;
   const submission = periodLockData?.submission;
+  const returnedReview = periodLockData?.returned_review;
   const isSubmissionWindow = period?.status === 'ended';
   const canSubmitGrades = isSubmissionWindow && !lockedGradeStatus && submission?.ready === true;
 
@@ -493,6 +493,14 @@ export default function Workspace() {
             </div>
           </div>
         </div>
+
+        {returnedReview && (
+          <section className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">
+            <h2 className="font-bold">Calificaciones devueltas para corrección</h2>
+            <p className="mt-1 whitespace-pre-wrap text-sm">{returnedReview.comment}</p>
+            {isSubmissionWindow && <p className="mt-2 text-sm">Corrige las notas en las actividades correspondientes y vuelve a enviarlas a revisión.</p>}
+          </section>
+        )}
 
         <div className="bg-slate-950 text-white rounded-xl p-6 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 relative overflow-hidden group shadow-md mb-8">
           <div className="relative z-10">

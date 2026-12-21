@@ -34,6 +34,7 @@ import CoordinatorLayout from './components/CoordinatorLayout.jsx';
 import CoordinatorManagement from './pages/coordinador/Management.jsx';
 import CoordinatorDashboard from './pages/coordinador/Dashboard.jsx';
 import CoordinatorStudentWorkspace from './pages/coordinador/StudentWorkspace.jsx';
+import CoordinatorNotifications from './pages/coordinador/Notifications.jsx';
 import { getCoordinatorReviews, getCoordinatorReviewDetail, decideCoordinatorReview } from './api/coordinator.api';
 
 const coordinatorReviewProps = { queryPrefix: 'coordinator', portalName: 'Portal de Coordinación', reviewsPath: '/coordinador/reviews', canReopen: false };
@@ -64,6 +65,8 @@ export default function App() {
             <Route path="dashboard" element={<CoordinatorDashboard />} />
             {['students', 'catalog', 'institutional', 'assignments', 'reports', 'promotions', 'student-placements'].map(mode => <Route key={mode} path={mode} element={<CoordinatorManagement key={mode} mode={mode} />} />)}
             <Route path="sections/:sectionId" element={<CoordinatorStudentWorkspace />} />
+            <Route path="notifications" element={<CoordinatorNotifications />} />
+            <Route path="notifications/:observationId" element={<CoordinatorNotifications />} />
             <Route path="reviews" element={<AdminGradeReviews {...coordinatorReviewProps} loadReviews={getCoordinatorReviews} />} />
             <Route path="reviews/:sectionId/:subjectId/:periodId" element={<AdminGradeReviewDetail {...coordinatorReviewProps} loadDetail={getCoordinatorReviewDetail} saveDecision={decideCoordinatorReview} />} />
           </Route>

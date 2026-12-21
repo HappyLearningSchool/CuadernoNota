@@ -5,6 +5,10 @@ export const getCoordinatorTeachers = () => api.get('/coordinador/assignments').
 export const getCoordinatorReports = (sectionId, params) => api.get(`/coordinador/reports/${sectionId}`, { params }).then(r => r.data);
 
 export const getCoordinatorDashboard = () => api.get('/coordinador/dashboard').then(r => r.data);
+export const getObservationNotificationCount = () => api.get('/coordinador/observation-notifications/count').then(r => r.data);
+export const getObservationNotifications = params => api.get('/coordinador/observation-notifications', { params }).then(r => r.data);
+export const getObservationNotification = id => api.get(`/coordinador/observation-notifications/${id}`).then(r => r.data);
+export const markObservationNotificationRead = id => api.patch(`/coordinador/observation-notifications/${id}/read`).then(r => r.data);
 export const getCoordinatorWorkspace = (sectionId, periodId) => api.get(`/coordinador/sections/${sectionId}/students`, { params: { period_id: periodId || undefined } }).then(r => r.data);
 export const getCoordinatorStudent = (sectionId, studentId, periodId) => api.get(`/coordinador/sections/${sectionId}/students/${studentId}`, { params: { period_id: periodId || undefined } }).then(r => r.data);
 export const getCoordinatorReviews = params => api.get('/coordinador/grade-reviews', { params }).then(r => r.data);

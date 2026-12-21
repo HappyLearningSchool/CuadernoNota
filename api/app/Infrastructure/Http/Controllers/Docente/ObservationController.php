@@ -109,12 +109,14 @@ class ObservationController extends Controller
 
         $validated['user_id'] = Auth::id() ?? 1;
 
-        if (!$this->validateWorkspaceWrite($validated)) {
+        $sectionId = $this->sectionForObservation($validated);
+        if ($sectionId === null) {
             return response()->json([
                 'message' => 'No puedes registrar observaciones en este workspace.',
             ], 423);
         }
 
+        $validated['section_id'] = $sectionId;
         $this->createObservation->execute($validated);
 
         return response()->json(['message' => 'Observación registrada.'], 201);
@@ -172,7 +174,7 @@ class ObservationController extends Controller
         return response()->json(['message' => 'Observación eliminada.']);
     }
 
-    private function validateWorkspaceWrite(array $data): bool
+    private function sectionForObservation(array $data): ?int
     {
         if (empty($data['section_id']) && empty($data['subject_id']) && empty($data['period_id'])) {
             $studentSectionId = DB::table('students')
@@ -180,20 +182,23 @@ class ObservationController extends Controller
                 ->where('active', true)
                 ->value('section_id');
 
-            return $studentSectionId !== null
-                && DB::table('teacher_sections')
-                    ->where('user_id', $data['user_id'])
-                    ->where('section_id', $studentSectionId)
-                    ->exists();
+            $assigned = $studentSectionId !== null && DB::table('teacher_sections')
+                ->where('user_id', $data['user_id'])
+                ->where('section_id', $studentSectionId)
+                ->exists();
+
+            return $assigned ? (int) $studentSectionId : null;
         }
 
         $sectionId = (int) $data['section_id'];
         $subjectId = (int) $data['subject_id'];
         $periodId = (int) $data['period_id'];
 
-        return $this->isAssignedCourse($data['user_id'], $sectionId, $subjectId)
+        $canWrite = $this->isAssignedCourse($data['user_id'], $sectionId, $subjectId)
             && $this->studentBelongsToSection((int) $data['student_id'], $sectionId)
             && $this->canEditWorkspace($subjectId, $sectionId, $periodId);
+
+        return $canWrite ? $sectionId : null;
     }
 
     private function canModifyObservation(object $observation): bool

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import DashboardLayout from '../../components/DashboardLayout';
+import { StatusCount } from '../../components/AttendanceCounts';
 import { getCourses } from '../../api/courses.api';
 import { getAttendanceHistory, getCourseAttendance, saveAttendance } from '../../api/attendance.api';
 import usePeriodStore from '../../store/periodStore';
@@ -207,11 +208,6 @@ function AttendanceHistory({ sectionId, subjectId }) {
 
 function PageHeading({ description }) {
   return <div className="mb-7"><nav className="mb-2 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400"><span>Portal Docente</span><span className="material-symbols-outlined text-[12px]">chevron_right</span><span className="text-indigo-600">Asistencia</span></nav><h1 className="text-3xl font-extrabold tracking-tight text-slate-900">Control de asistencia</h1><p className="mt-1 text-sm text-slate-500">{description}</p></div>;
-}
-
-function StatusCount({ tone, value = 0, label }) {
-  const colors = { emerald: 'bg-emerald-50 text-emerald-700', sky: 'bg-sky-50 text-sky-700', red: 'bg-red-50 text-red-700', amber: 'bg-amber-50 text-amber-700' };
-  return <span className={`rounded-md px-2.5 py-1.5 ${colors[tone]}`}>{value || 0} {label}</span>;
 }
 
 function EmptyPanel({ text, icon, spinning = false, danger = false, borderless = false }) {

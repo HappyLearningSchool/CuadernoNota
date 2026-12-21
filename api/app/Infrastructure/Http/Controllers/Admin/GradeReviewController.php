@@ -45,8 +45,14 @@ class GradeReviewController extends Controller
     {
         $this->authorizeWorkspace($sectionId, $subjectId, $periodId);
         return response()->json(DB::table('period_grades')->join('students', 'period_grades.student_id', '=', 'students.id')
+            ->join('sections', 'period_grades.section_id', '=', 'sections.id')
+            ->join('grades', 'sections.grade_id', '=', 'grades.id')
+            ->join('subjects', 'period_grades.subject_id', '=', 'subjects.id')
+            ->join('periods', 'period_grades.period_id', '=', 'periods.id')
             ->where('period_grades.section_id', $sectionId)->where('period_grades.subject_id', $subjectId)->where('period_grades.period_id', $periodId)
-            ->select('period_grades.*', 'students.name', 'students.last_name', 'students.enrollment_no')->orderBy('students.last_name')->get());
+            ->select('period_grades.*', 'students.name', 'students.last_name', 'students.enrollment_no',
+                'grades.name as grade_name', 'sections.name as section_name', 'subjects.name as subject_name', 'periods.name as period_name')
+            ->orderBy('students.last_name')->get());
     }
 
     public function decide(Request $request): JsonResponse
@@ -57,6 +63,8 @@ class GradeReviewController extends Controller
         ]);
         $updated = DB::transaction(function () use ($data, $request) {
             $this->authorizeWorkspace((int) $data['section_id'], (int) $data['subject_id'], (int) $data['period_id']);
+            DB::table('course_offerings')->where('section_id', $data['section_id'])
+                ->where('subject_id', $data['subject_id'])->lockForUpdate()->first();
             $query = DB::table('period_grades')->where('subject_id', $data['subject_id'])->where('period_id', $data['period_id'])
                 ->where('section_id', $data['section_id']);
             $expected = $data['action'] === 'reopened' ? 'official' : 'in_review';

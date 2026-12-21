@@ -15,6 +15,7 @@ class ResetDataSchema
         'attendances' => 'Asistencias',
         'course_activities' => 'Actividades de cursos',
         'course_offerings' => 'Cursos',
+        'coordinator_observation_reads' => 'Lecturas de observaciones por coordinación',
         'coordinator_sections' => 'Secciones asignadas a coordinadores',
         'final_grades' => 'Calificaciones finales',
         'grade_review_actions' => 'Historial de revisión de notas',

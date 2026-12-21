@@ -50,7 +50,6 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/auth/me', [AuthController::class, 'me']);
 
     Route::middleware(['role:coordinator', 'audit.admin'])->prefix('coordinador')->group(function () {
-        Route::patch('/students/{studentId}', [\App\Infrastructure\Http\Controllers\Coordinador\AcademicManagementController::class, 'updateStudent'])->whereNumber('studentId');
         Route::get('/catalog', [\App\Infrastructure\Http\Controllers\Coordinador\AcademicManagementController::class, 'catalog']);
         Route::get('/promotions/{sectionId}', [\App\Infrastructure\Http\Controllers\Coordinador\AcademicManagementController::class, 'promotions'])->whereNumber('sectionId');
         Route::get('/student-placements', [\App\Infrastructure\Http\Controllers\Coordinador\AcademicManagementController::class, 'placements']);
@@ -58,6 +57,13 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/assignments', [\App\Infrastructure\Http\Controllers\Coordinador\AcademicManagementController::class, 'assignments']);
         Route::get('/reports/{sectionId}', [\App\Infrastructure\Http\Controllers\Coordinador\AcademicManagementController::class, 'reports'])->whereNumber('sectionId');
         Route::get('/dashboard', \App\Infrastructure\Http\Controllers\Coordinador\DashboardController::class);
+        Route::controller(\App\Infrastructure\Http\Controllers\Coordinador\ObservationNotificationController::class)
+            ->prefix('observation-notifications')->group(function () {
+                Route::get('/', 'index');
+                Route::get('/count', 'count');
+                Route::get('/{observation}', 'show')->whereNumber('observation');
+                Route::patch('/{observation}/read', 'read')->whereNumber('observation');
+            });
         Route::get('/sections/{sectionId}/students', [\App\Infrastructure\Http\Controllers\Coordinador\StudentWorkspaceController::class, 'show']);
         Route::get('/sections/{sectionId}/students/{studentId}', [\App\Infrastructure\Http\Controllers\Coordinador\StudentWorkspaceController::class, 'student']);
         Route::get('/grade-reviews', [\App\Infrastructure\Http\Controllers\Coordinador\GradeReviewController::class, 'index']);

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { decideGradeReview, getGradeReviewDetail } from '../../api/admin.api';
 import useToast from '../../hooks/useToast';
@@ -35,19 +35,26 @@ export default function GradeReviewDetail({
   const queryKey = [`${queryPrefix}-grade-review-detail`, sectionId, subjectId, periodId];
   const { data, isLoading, isError } = useQuery({ queryKey, queryFn: () => loadDetail(sectionId, subjectId, periodId) });
 
-  const status = data?.[0]?.status;
-  const meta = STATUS_META[status] || STATUS_META.draft;
+  const firstGrade = data?.[0];
+  const counts = (data || []).reduce((result, grade) => {
+    result[grade.status] = (result[grade.status] ?? 0) + 1;
+    return result;
+  }, {});
+  const pendingCount = counts.in_review ?? 0;
+  const openDecision = (action) => { setPendingAction(action); setComment(''); };
   const requiresComment = pendingAction === 'rejected' || pendingAction === 'reopened';
 
   const decideMutation = useMutation({
-    mutationFn: () => saveDecision({ section_id: Number(sectionId), subject_id: Number(subjectId), period_id: Number(periodId), action: pendingAction, comment: comment || undefined }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey });
-      qc.invalidateQueries({ queryKey: [`${queryPrefix}-grade-reviews`] });
-      qc.invalidateQueries({ queryKey: [`${queryPrefix}-dashboard`] });
+    mutationFn: (action) => saveDecision({ section_id: Number(sectionId), subject_id: Number(subjectId), period_id: Number(periodId), action, comment: comment.trim() || undefined }),
+    onSuccess: async (_, action) => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey }),
+        qc.invalidateQueries({ queryKey: [`${queryPrefix}-grade-reviews`] }),
+        qc.invalidateQueries({ queryKey: [`${queryPrefix}-dashboard`] }),
+      ]);
       setPendingAction(null);
       setComment('');
-      showToast('Decisión aplicada correctamente.');
+      showToast({ approved: 'Calificaciones publicadas como oficiales.', rejected: 'Calificaciones devueltas al docente.', reopened: 'Calificaciones reabiertas.' }[action]);
     },
     onError: (err) => showToast(getErrorMessage(err), 'error'),
   });
@@ -57,22 +64,37 @@ export default function GradeReviewDetail({
       <PageHeader
         breadcrumb={[portalName, { label: 'Aprobación de notas', to: reviewsPath }, 'Detalle']}
         title="Detalle de calificaciones"
-        description="Calificaciones por período para la sección y materia seleccionadas."
-        actions={
-          <div className="flex items-center gap-3">
-            <StatusBadge tone={meta.tone} label={meta.label} />
-            {status === 'in_review' && (
-              <>
-                <button onClick={() => { setPendingAction('rejected'); setComment(''); }} className="rounded-lg border border-red-200 px-4 py-2.5 text-xs font-bold text-red-600 hover:bg-red-50">Rechazar</button>
-                <button onClick={() => { setPendingAction('approved'); setComment(''); }} className="rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700">Aprobar</button>
-              </>
-            )}
-            {canReopen && status === 'official' && (
-              <button onClick={() => { setPendingAction('reopened'); setComment(''); }} className="rounded-lg border border-amber-200 px-4 py-2.5 text-xs font-bold text-amber-700 hover:bg-amber-50">Reabrir</button>
+        description={firstGrade && `${firstGrade.grade_name} · Sección ${firstGrade.section_name} · ${firstGrade.subject_name} · ${firstGrade.period_name}`}
+        actions={<Link to={reviewsPath} className="text-sm font-bold text-indigo-700 hover:underline">Volver a revisión de notas</Link>}
+      />
+      {firstGrade && !isError && (
+        <section className="mb-5 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div>
+            <h2 className="font-extrabold text-slate-900">
+              {pendingCount ? 'Calificaciones listas para revisar' : counts.draft ? 'Esperando el envío del docente' : 'Calificaciones oficiales'}
+            </h2>
+            <p className="mt-1 text-sm text-slate-600">
+              {pendingCount ? 'Aprueba las notas en revisión o devuélvelas con un comentario.'
+                : counts.draft ? 'Las notas en borrador deben enviarse a revisión desde el portal docente.'
+                : 'Las calificaciones aprobadas ya están disponibles en los reportes oficiales.'}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {Object.entries(STATUS_META).filter(([status]) => counts[status]).map(([status, meta]) => (
+                <StatusBadge key={status} tone={meta.tone} label={`${counts[status]} · ${meta.label}`} />
+              ))}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {pendingCount > 0 && <>
+              <button type="button" onClick={() => openDecision('rejected')} className="rounded-lg border border-amber-200 px-4 py-2.5 text-sm font-bold text-amber-800 hover:bg-amber-50">Devolver al docente</button>
+              <button type="button" onClick={() => openDecision('approved')} className="rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-800">Aprobar y publicar</button>
+            </>}
+            {canReopen && !pendingCount && counts.official > 0 && (
+              <button type="button" onClick={() => openDecision('reopened')} className="rounded-lg border border-amber-200 px-4 py-2.5 text-sm font-bold text-amber-700 hover:bg-amber-50">Reabrir oficiales</button>
             )}
           </div>
-        }
-      />
+        </section>
+      )}
 
       {isError && <p role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">No se pudo cargar el detalle de calificaciones. Intenta nuevamente.</p>}
       <DataTable
@@ -96,22 +118,22 @@ export default function GradeReviewDetail({
 
       <ConfirmDialog
         open={!!pendingAction}
-        onClose={() => setPendingAction(null)}
-        onConfirm={() => decideMutation.mutate()}
+        onClose={() => { if (!decideMutation.isPending) setPendingAction(null); }}
+        onConfirm={() => decideMutation.mutate(pendingAction)}
         loading={decideMutation.isPending}
         disableConfirm={requiresComment && !comment.trim()}
         tone={pendingAction === 'rejected' ? 'danger' : 'default'}
-        title={pendingAction === 'approved' ? 'Aprobar calificaciones' : pendingAction === 'rejected' ? 'Rechazar calificaciones' : 'Reabrir calificaciones'}
+        title={pendingAction === 'approved' ? 'Aprobar calificaciones' : pendingAction === 'rejected' ? 'Devolver calificaciones al docente' : 'Reabrir calificaciones'}
         message={
-          pendingAction === 'approved' ? 'Las calificaciones pasarán a estado oficial.'
-          : pendingAction === 'rejected' ? 'Las calificaciones volverán a borrador para que el docente las corrija.'
+          pendingAction === 'approved' ? `Las calificaciones en revisión (${pendingCount}) pasarán a estado oficial.`
+          : pendingAction === 'rejected' ? `Las calificaciones en revisión (${pendingCount}) volverán a borrador para corregirse.`
           : 'Las calificaciones oficiales volverán a borrador.'
         }
-        confirmLabel={pendingAction === 'approved' ? 'Aprobar' : pendingAction === 'rejected' ? 'Rechazar' : 'Reabrir'}
+        confirmLabel={pendingAction === 'approved' ? 'Aprobar y publicar' : pendingAction === 'rejected' ? 'Devolver' : 'Reabrir'}
       >
         {requiresComment && (
-          <FormField label="Comentario" required hint="Obligatorio para rechazar o reabrir.">
-            <textarea rows={3} className={inputClass} value={comment} onChange={(e) => setComment(e.target.value)} />
+          <FormField htmlFor="review-comment" label={pendingAction === 'rejected' ? 'Indicaciones para el docente' : 'Comentario'} required>
+            <textarea id="review-comment" rows={3} maxLength={2000} className={inputClass} value={comment} onChange={(e) => setComment(e.target.value)} />
           </FormField>
         )}
       </ConfirmDialog>

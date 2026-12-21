@@ -63,14 +63,14 @@ Se recuperó el trabajo guardado de coordinación en `feat/modulo-coordinador`. 
 
 El sidebar incluye Estudiantes, Catálogo académico, Configuración institucional, Asignaciones docentes, Revisión de notas, Asignación estudiantes, Promoción escolar y Reportes. Reutiliza AppLayout, PageHeader, DataTable, FilterBar, SearchInput y SideDrawer sin cambiar el branding.
 
-- Estudiantes: listado de las secciones asignadas, incluidos inactivos; edición de nombre, apellido y número de matrícula con validación de unicidad. No permite alterar sección/estado enviando campos extra ni eliminar expedientes.
+- Estudiantes: consulta de los expedientes de las secciones asignadas, incluidos inactivos. La edición de los expedientes se gestiona en Administración.
 - Catálogo y configuración: consulta de secciones, materias y períodos de los años asociados al alcance del coordinador. Sin cambios globales.
-- Asignaciones docentes: consulta de asignaciones de sus secciones. La gestión de asignaciones permanece administrativa en esta etapa.
+- Asignaciones docentes: consulta agrupada y filtrable por grado dentro de las secciones asignadas.
 - Promoción: consulta de elegibilidad por sección, reutilizando el cálculo administrativo. Todavía no habilita decisiones.
 - Asignación estudiantes: consulta de pendientes cuya última matrícula procede de una sección asignada; excluye nuevos estudiantes sin procedencia. Todavía no habilita colocación.
 - Reportes: cursos asignados, calificaciones oficiales por período, asistencia por fecha, búsqueda y CSV. No atribuye registros ajenos al curso ni convierte ausencia de nota en cero.
 
-Endpoints: `GET /api/coordinador/catalog`, `/students`, `/assignments`, `/student-placements`, `/promotions/{sectionId}`, `/reports/{sectionId}` y `PATCH /api/coordinador/students/{studentId}`. Las escrituras están auditadas. Las rutas administrativas de usuarios, respaldos, reinicio y eliminación permanecen restringidas a admin.
+Las consultas se realizan con `GET /api/coordinador/catalog`, `/students`, `/assignments`, `/student-placements`, `/promotions/{sectionId}` y `/reports/{sectionId}`. Las rutas administrativas de usuarios, respaldos, reinicio y eliminación requieren el rol de administrador.
 
 Esta ampliación no constituye paridad funcional completa con admin: creación/importación de estudiantes, cambios de matrícula/estado, gestión docente, decisiones de promoción y colocación quedan pendientes de implementación con controles de ámbito y pruebas. No se ejecutó ninguna migración sobre producción.
 

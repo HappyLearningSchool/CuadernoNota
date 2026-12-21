@@ -133,10 +133,13 @@ class GradeController extends Controller
 
         $grades = $this->getPeriodGrades->execute($subjectId, $periodId, $sectionId);
         $submission = $this->getGradeSubmissionReadiness->execute($subjectId, $periodId, $sectionId);
+        $returned = $this->hasGradesUnderReviewOrOfficial($subjectId, $sectionId, $periodId)
+            ? null : $this->returnedReview($sectionId, $subjectId, $periodId);
 
         return response()->json([
             'grades' => $grades,
             'submission' => $submission,
+            'returned_review' => $returned,
         ]);
     }
 
@@ -258,9 +261,13 @@ class GradeController extends Controller
             return response()->json(['message' => 'El período no pertenece al año académico seleccionado.'], 422);
         }
 
-        $this->validateRecoveryEligibility($validated, $studentSectionId);
+        return DB::transaction(function () use ($validated, $studentSectionId): JsonResponse {
+            if ($validated['type'] === 'rp') {
+                DB::table('course_offerings')->where('section_id', $studentSectionId)
+                    ->where('subject_id', $validated['subject_id'])->lockForUpdate()->first();
+            }
+            $this->validateRecoveryEligibility($validated, $studentSectionId);
 
-        return DB::transaction(function () use ($validated): JsonResponse {
             if ($validated['type'] === 'rp') {
                 $finalGrade = $this->registerRecovery->execute(
                     studentId:      $validated['student_id'],
@@ -328,12 +335,6 @@ class GradeController extends Controller
         $activity = DB::table('activities')->where('id', $validated['activity_id'])->first();
         $studentSectionId = DB::table('students')->where('id', $validated['student_id'])->value('section_id');
 
-        if (!$this->isPeriodOpen((int) $validated['period_id'])) {
-            return response()->json([
-                'message' => 'Este período está cerrado. Solicita permiso al coordinador para modificarlo.',
-            ], 423);
-        }
-
         if (
             !$activity ||
             (int) $activity->subject_id !== (int) $validated['subject_id'] ||
@@ -375,6 +376,8 @@ class GradeController extends Controller
             DB::table('course_offerings')->where('section_id', $validated['section_id'])
                 ->where('subject_id', $validated['subject_id'])->lockForUpdate()->first();
             abort_if($this->hasGradesUnderReviewOrOfficial((int) $validated['subject_id'], (int) $validated['section_id'], (int) $validated['period_id']), 423, 'Calificaciones en revisión u oficiales.');
+            abort_unless($this->canEditGradePeriod($validated['section_id'], (int) $validated['subject_id'], (int) $validated['period_id']),
+                423, 'Este período está cerrado para la edición de notas.');
             // Concurrent autosaves of different competencies must recalculate in order.
             DB::table('students')->where('id', $validated['student_id'])->lockForUpdate()->first();
             return $this->registerActivityScore->execute($validated);
@@ -405,9 +408,21 @@ class GradeController extends Controller
         ], 201);
     }
 
-    private function isPeriodOpen(int $periodId): bool
+    private function canEditGradePeriod(int $sectionId, int $subjectId, int $periodId): bool
     {
-        return Period::find($periodId)?->isOpenForTeacher() ?? false;
+        $status = Period::find($periodId)?->effectiveStatus();
+
+        return $status === 'open'
+            || ($status === 'ended' && $this->returnedReview($sectionId, $subjectId, $periodId) !== null);
+    }
+
+    private function returnedReview(int $sectionId, int $subjectId, int $periodId): ?object
+    {
+        $review = DB::table('grade_review_actions')->where([
+            'section_id' => $sectionId, 'subject_id' => $subjectId, 'period_id' => $periodId,
+        ])->orderByDesc('id')->first(['action', 'comment']);
+
+        return $review?->action === 'rejected' ? $review : null;
     }
 
     private function hasGradesUnderReviewOrOfficial(int $subjectId, int $sectionId, int $periodId): bool
@@ -468,7 +483,7 @@ class GradeController extends Controller
             if (! $periodGrade) {
                 throw ValidationException::withMessages(['period_id' => 'No existe una calificación del período para recuperar.']);
             }
-            if (! $this->isPeriodOpen((int) $data['period_id']) || $periodGrade->status !== 'draft') {
+            if (! $this->canEditGradePeriod($sectionId, (int) $data['subject_id'], (int) $data['period_id']) || $periodGrade->status !== 'draft') {
                 throw ValidationException::withMessages(['period_id' => 'La recuperación pedagógica solo puede registrarse mientras el período y la calificación estén en edición.']);
             }
             if ($periodGrade->period_score === null || (float) $periodGrade->period_score >= 70) {

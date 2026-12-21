@@ -488,6 +488,43 @@ class TeacherActivityScoreConsistencyTest extends TestCase
         $response->assertJsonPath('period_grade.period_score', 86);
     }
 
+    public function test_coordinator_can_return_grades_for_correction_then_publish_the_resubmission(): void
+    {
+        $context = $this->academicContext();
+        $workspace = array_intersect_key($context, array_flip(['section_id', 'subject_id', 'period_id']));
+        $coordinator = User::factory()->create(['role' => 'coordinator', 'active' => true]);
+        DB::table('coordinator_sections')->insert(['user_id' => $coordinator->id, 'section_id' => $context['section_id']]);
+        $detail = "/api/coordinador/grade-reviews/{$context['section_id']}/{$context['subject_id']}/{$context['period_id']}";
+        $teacherDetail = "/api/docente/grades/period/{$context['subject_id']}/{$context['period_id']}?section_id={$context['section_id']}";
+        $decision = '/api/coordinador/grade-reviews/decision';
+
+        Sanctum::actingAs($context['teacher']);
+        foreach ([1, 2, 3, 4] as $competencyId) {
+            $this->postJson('/api/docente/grades/activity-score', $this->scorePayload($context, $competencyId, 80))->assertCreated();
+        }
+
+        Carbon::setTestNow('2026-12-01 10:00:00');
+        $corrected = $this->scorePayload($context, 1, 100);
+        $this->postJson('/api/docente/grades/activity-score', $corrected)->assertStatus(423);
+        $this->postJson('/api/docente/grades/submit', $workspace)->assertOk();
+
+        Sanctum::actingAs($coordinator);
+        $this->getJson($detail)->assertOk()->assertJsonPath('0.status', 'in_review');
+        $this->postJson($decision, [...$workspace, 'action' => 'rejected', 'comment' => 'Revisar C1.'])->assertOk();
+        $this->getJson($detail)->assertOk()->assertJsonPath('0.status', 'draft');
+
+        Sanctum::actingAs($context['teacher']);
+        $this->getJson($teacherDetail)->assertOk()->assertJsonPath('returned_review.comment', 'Revisar C1.');
+        $this->postJson('/api/docente/grades/activity-score', $corrected)->assertCreated()->assertJsonPath('period_grade.period_score', 85);
+        $this->postJson('/api/docente/grades/submit', $workspace)->assertOk();
+        $this->getJson($teacherDetail)->assertOk()->assertJsonPath('returned_review', null);
+        $this->postJson('/api/docente/grades/activity-score', $corrected)->assertStatus(423);
+
+        Sanctum::actingAs($coordinator);
+        $this->postJson($decision, [...$workspace, 'action' => 'approved'])->assertOk();
+        $this->getJson($detail)->assertOk()->assertJsonPath('0.status', 'official');
+    }
+
     private function scorePayload(array $context, int $competencyId, ?int $score): array
     {
         return [

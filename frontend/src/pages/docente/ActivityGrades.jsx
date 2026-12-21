@@ -64,7 +64,8 @@ export default function ActivityGrades() {
   const lockedGradeStatus = periodLockData?.grades?.find((grade) =>
     ['in_review', 'official'].includes(grade.status)
   )?.status;
-  const canEditPeriodGrades = isPeriodOpen && !lockedGradeStatus;
+  const canEditPeriodGrades = !lockedGradeStatus
+    && (isPeriodOpen || (period?.status === 'ended' && !!periodLockData?.returned_review));
 
   // Resolve real activity name from the subject's activity list
   const { data: activitiesData, isLoading: isLoadingActivities } = useQuery({
