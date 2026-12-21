@@ -16,6 +16,24 @@ const ACTIVITY_TYPES = [
   { value: 'otra',            label: 'Otra' },
 ];
 
+const ALL_COMPETENCIES = [1, 2, 3, 4];
+
+function CompetencySelection({ label, value, onChange, disabled }) {
+  return (
+    <fieldset disabled={disabled} className="flex flex-wrap gap-3">
+      <legend className="mb-2 text-xs font-bold text-slate-700">{label}</legend>
+      {ALL_COMPETENCIES.map((id) => (
+        <label key={id} className="inline-flex items-center gap-1.5 text-xs text-slate-700">
+          <input type="checkbox" checked={value.includes(id)}
+            disabled={value.length === 1 && value.includes(id)}
+            onChange={(event) => onChange(event.target.checked ? [...value, id] : value.filter((item) => item !== id))} />
+          C{id}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 const EMPTY_FORM = {
   name:        '',
   description: '',
@@ -24,6 +42,7 @@ const EMPTY_FORM = {
   status:      'active',
   due_date:    '',
   weight:      '',
+  competency_ids: ALL_COMPETENCIES,
 };
 
 export default function ManageActivitiesModal({ subjectId, sectionId, periodId, periodName, periodStatus, lockedGradeStatus, onClose }) {
@@ -48,13 +67,32 @@ export default function ManageActivitiesModal({ subjectId, sectionId, periodId, 
   });
 
   const activities = activitiesData?.activities || [];
+  const savedWeights = JSON.stringify(Object.fromEntries(
+    activities.map((activity) => [activity.id, activity.weight_configured ? String(activity.weight ?? '') : ''])
+  ));
   useEffect(() => {
-    setWeights(Object.fromEntries((activitiesData?.activities || []).map(a => [a.id, a.weight_configured ? String(a.weight ?? '') : ''])));
-  }, [activitiesData]);
+    setWeights(JSON.parse(savedWeights));
+  }, [savedWeights]);
   const weightSummary = activityWeightSummary(activities, weights);
   const refreshGrades = () => {
     ['activitiesBySubject', 'periodGrades', 'periodGradesLock', 'gradebookSummary', 'subjectDashboard', 'courseRisk', 'studentRisk', 'riskOverview'].forEach(key => queryClient.invalidateQueries({ queryKey: [key] }));
   };
+  const competencyMutation = useMutation({
+    mutationFn: ({ id, ids }) => updateActivity(id, { competency_ids: ids }),
+    onSuccess: ({ activity }, { id }) => {
+      queryClient.setQueryData(['activitiesBySubject', subjectId, sectionId, periodId], (current) => {
+        if (!current) return current;
+        return {
+          ...current,
+          activities: current.activities.map((item) => (
+            item.id === id ? { ...item, competency_ids: activity.competency_ids } : item
+          )),
+        };
+      });
+      refreshGrades();
+    },
+  });
+
   const weightsMutation = useMutation({
     mutationFn: () => saveActivityWeights({ section_id: Number(sectionId), subject_id: Number(subjectId), period_id: Number(periodId),
       weights: activities.filter(a => a.active).map(a => ({ id: a.id, weight: Number(weights[a.id]) })) }),
@@ -148,9 +186,10 @@ export default function ManageActivitiesModal({ subjectId, sectionId, periodId, 
       return;
     }
 
-    if (!form.name.trim()) return;
+    if (!form.name.trim() || !form.competency_ids.length) return;
 
     createMutation.mutate({
+      competency_ids: form.competency_ids,
       weight: form.weight === '' ? null : Number(form.weight),
       name:        form.name.trim(),
       subject_id:  subjectId,
@@ -242,7 +281,7 @@ export default function ManageActivitiesModal({ subjectId, sectionId, periodId, 
 
               <section className="m-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <h3 className="text-sm font-bold text-slate-900">Ponderación por actividad</h3>
-                <p className="mt-1 text-xs text-slate-500">{activitiesData?.weighting?.mode === 'weighted' ? 'Modo porcentajes. Cada actividad activa debe tener sus cuatro notas para calcular el período.' : 'Actualmente se conserva el promedio equitativo. Los porcentajes se activan al guardarlos.'} C1, C2, C3 y C4 mantienen el mismo peso entre sí.</p>
+                <p className="mt-1 text-xs text-slate-500">{activitiesData?.weighting?.mode === 'weighted' ? 'Modo porcentajes. Cada actividad activa requiere las notas de las competencias que evalúa.' : 'Actualmente se conserva el promedio equitativo. Los porcentajes se activan al guardarlos.'} C1, C2, C3 y C4 mantienen el mismo peso entre sí.</p>
                 {activitiesData?.weighting?.valid === false && <p role="alert" className="mt-2 text-xs font-bold text-amber-700">El reparto guardado está incompleto: ajusta las actividades activas hasta sumar 100%.</p>}
                 <div className="mt-3 flex flex-wrap items-center gap-3">
                   <span className={`text-xs font-bold ${weightSummary.valid ? 'text-emerald-700' : 'text-slate-600'}`}>Total a guardar: {weightSummary.total.toFixed(2)}% / 100%</span>
@@ -331,6 +370,24 @@ export default function ManageActivitiesModal({ subjectId, sectionId, periodId, 
                               </div>
                             </div>
                           )}
+                          <div className="mt-3">
+                            <CompetencySelection label="Competencias evaluadas"
+                              value={competencyMutation.isPending && competencyMutation.variables?.id === act.id
+                                ? competencyMutation.variables.ids
+                                : act.competency_ids ?? ALL_COMPETENCIES}
+                              onChange={(ids) => competencyMutation.mutate({ id: act.id, ids })}
+                              disabled={!canEditActivities || competencyMutation.isPending} />
+                            {competencyMutation.variables?.id === act.id && !competencyMutation.isError && (
+                              <p role="status" className="mt-1 text-xs text-slate-600">
+                                {competencyMutation.isPending ? 'Guardando…' : 'Guardado'}
+                              </p>
+                            )}
+                            {competencyMutation.isError && competencyMutation.variables?.id === act.id && (
+                              <p role="alert" className="mt-2 text-xs text-red-700">
+                                {competencyMutation.error?.response?.data?.message ?? 'No se pudieron guardar las competencias.'}
+                              </p>
+                            )}
+                          </div>
                         </td>
 
                         <td className="px-4 py-3.5 text-center"><input aria-label={`Ponderación de ${act.name}`} type="number" min="0.01" max="100" step="0.01" value={weights[act.id] ?? ''} placeholder="—" onChange={e => setWeights(prev => ({ ...prev, [act.id]: e.target.value }))} disabled={!act.active || !canEditActivities || weightsMutation.isPending} className="w-24 rounded-lg border border-slate-200 px-2 py-2 text-center text-sm focus:border-indigo-500 focus:outline-none disabled:bg-slate-100" /></td>
@@ -399,6 +456,8 @@ export default function ManageActivitiesModal({ subjectId, sectionId, periodId, 
           {/* ── VIEW: CREATE ───────────────────────────────────────────────── */}
           {view === 'create' && (
             <form onSubmit={handleCreateSubmit} className="p-6 space-y-5">
+              <CompetencySelection label="Competencias que evalúa la actividad" value={form.competency_ids}
+                onChange={(ids) => handleFormChange('competency_ids', ids)} disabled={!canEditActivities} />
 
               {/* Name */}
               <div className="space-y-1.5">
@@ -530,7 +589,7 @@ export default function ManageActivitiesModal({ subjectId, sectionId, periodId, 
                 </button>
                 <button
                   type="submit"
-                  disabled={createMutation.isPending || !form.name.trim() || !form.type || !periodId || !canEditActivities}
+                  disabled={createMutation.isPending || !form.name.trim() || !form.type || !form.competency_ids.length || !periodId || !canEditActivities}
                   className="px-5 py-2.5 bg-slate-950 text-white font-bold text-sm rounded-xl hover:bg-slate-700 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {createMutation.isPending ? (

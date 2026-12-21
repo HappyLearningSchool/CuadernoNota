@@ -42,6 +42,8 @@ class ActivityController extends Controller
             'status'      => 'nullable|in:active,draft,inactive',
             'due_date'    => 'nullable|date',
             'weight'      => 'nullable|numeric|gt:0|max:100|decimal:0,2',
+            'competency_ids' => 'sometimes|required|array|list|min:1|max:4',
+            'competency_ids.*' => 'required|integer|distinct|in:1,2,3,4',
             'icon'        => 'nullable|string|max:50',
         ]);
 
@@ -114,6 +116,28 @@ class ActivityController extends Controller
             return response()->json(['message' => 'Ponderación guardada. Las actividades activas deben sumar 100%.',
                 'weighting' => ActivityWeighting::summary((int) $model->section_id, (int) $model->subject_id, (int) $model->period_id)]);
         }
+        if ($request->has('competency_ids')) {
+            $data = $request->validate([
+                'competency_ids' => 'required|array|list|min:1|max:4',
+                'competency_ids.*' => 'required|integer|distinct|in:1,2,3,4',
+            ]);
+            $model = \App\Infrastructure\Models\Activity::findOrFail($id);
+            $this->authorizeWeights((int) $model->course_offering_id, (int) $model->period_id);
+            $ids = array_map('intval', $data['competency_ids']);
+            sort($ids);
+
+            if ($model->activityScores()->whereNotIn('competency_id', $ids)->whereNotNull('score')->exists()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'competency_ids' => 'Las competencias con notas registradas deben permanecer seleccionadas.',
+                ]);
+            }
+
+            $model->update(['competency_ids' => $ids]);
+            ActivityWeighting::recalculate((int) $model->section_id, (int) $model->subject_id, (int) $model->period_id);
+
+            return response()->json(['activity' => $model]);
+        }
+
         // Rename request: PATCH with { name }
         if ($request->has('name')) {
             $validated = $request->validate(['name' => 'required|string|max:255']);

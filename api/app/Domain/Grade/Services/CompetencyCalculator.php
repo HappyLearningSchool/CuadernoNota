@@ -41,7 +41,9 @@ class CompetencyCalculator
                 $total += $units;
                 $sum += $entry['score'] * $units;
             }
-            return $total === 10000 ? round($sum / 10000, 2) : null;
+            // The repository validates the full activity split before allowing normalization.
+            $canNormalize = $entries[0]['normalize_weight'] ?? false;
+            return $total > 0 && ($canNormalize || $total === 10000) ? round($sum / $total, 2) : null;
         }
         // Filtrar solo las actividades de esta competencia que tienen nota
         $filtered = array_filter(

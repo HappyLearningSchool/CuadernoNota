@@ -28,6 +28,7 @@ services:
       DB_CONNECTION: pgsql
       DB_HOST: db
       DB_PORT: 5432
+      DB_SSLMODE: prefer
       DB_DATABASE: cuaderno_nota
       DB_USERNAME: cuaderno
       DB_PASSWORD: cuaderno_local
@@ -37,6 +38,7 @@ services:
     volumes:
       - ./api:/var/www/html
       - api_vendor:/var/www/html/vendor
+      - api_bootstrap_cache:/var/www/html/bootstrap/cache
     depends_on:
       db:
         condition: service_healthy
@@ -52,6 +54,7 @@ services:
       target: development
     environment:
       VITE_API_URL: http://localhost:8000/api
+      CHOKIDAR_USEPOLLING: "true"
     ports:
       - "5173:5173"
     volumes:
@@ -64,4 +67,5 @@ services:
 volumes:
   postgres_data:
   api_vendor:
+  api_bootstrap_cache:
   frontend_node_modules:

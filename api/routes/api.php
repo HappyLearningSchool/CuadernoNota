@@ -229,6 +229,9 @@ Route::middleware('auth:sanctum')->group(function () {
             )->name('grades.recovery');
 
             // Asistencia
+            Route::get('/attendance/{sectionId}/{subjectId}/history', [AttendanceController::class, 'history'])
+                ->whereNumber(['sectionId', 'subjectId'])->name('attendance.history');
+
             Route::get(
                 '/attendance/{sectionId}/{subjectId}/{date}',
                 [AttendanceController::class, 'index']

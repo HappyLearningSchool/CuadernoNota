@@ -28,6 +28,12 @@ class EloquentActivityScoreRepository implements ActivityScoreRepositoryInterfac
             throw new \InvalidArgumentException('La actividad no pertenece al período seleccionado.');
         }
 
+        if (! in_array((int) $data['competency_id'], $activity->assessedCompetencies(), true)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'competency_id' => 'Esta actividad no evalúa la competencia seleccionada.',
+            ]);
+        }
+
         ActivityScoreModel::updateOrCreate(
             [
                 'activity_id'   => $data['activity_id'],
@@ -57,11 +63,14 @@ class EloquentActivityScoreRepository implements ActivityScoreRepositoryInterfac
             $saved = ActivityScoreModel::where('student_id', $studentId)->where('subject_id', $subjectId)
                 ->where('period_id', $periodId)->whereIn('activity_id', array_keys($weighting['weights']))->get()
                 ->keyBy(fn ($row) => $row->activity_id.':'.$row->competency_id);
+            $activities = ActivityModel::whereIn('id', array_keys($weighting['weights']))->get()->keyBy('id');
             $rows = [];
             foreach ($weighting['weights'] as $activityId => $weight) {
-                foreach ([1, 2, 3, 4] as $competencyId) {
+                foreach ($activities[$activityId]->assessedCompetencies() as $competencyId) {
                     $rows[] = ['activity_id' => $activityId, 'competency_id' => $competencyId,
                         'weight' => $weighting['valid'] ? $weight : null,
+                        'normalize_weight' => true,
+                        'expected_competencies' => $activities[$activityId]->assessedCompetencies(),
                         'score' => $saved->get($activityId.':'.$competencyId)?->score];
                 }
             }
@@ -72,9 +81,13 @@ class EloquentActivityScoreRepository implements ActivityScoreRepositoryInterfac
             ->where('period_id', $periodId)
             ->whereHas('activity', fn ($query) => $query->where('status', 'active'))
             ->whereHas('activity.courseOffering', fn ($query) => $query->where('section_id', $sectionId))
+            ->with('activity:id,competency_ids')
             ->get(['activity_id', 'competency_id', 'score'])
+            ->filter(fn ($score) => in_array((int) $score->competency_id, $score->activity->assessedCompetencies(), true))
+            ->values()
             ->map(fn($m) => [
                 'activity_id' => (int) $m->activity_id,
+                'expected_competencies' => $m->activity->assessedCompetencies(),
                 'competency_id' => (int) $m->competency_id,
                 'score'         => $m->score !== null ? (float) $m->score : null,
             ])

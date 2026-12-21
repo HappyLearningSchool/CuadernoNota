@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import DashboardLayout from '../../components/DashboardLayout';
 import { getCourses } from '../../api/courses.api';
-import { getCourseAttendance, saveAttendance } from '../../api/attendance.api';
+import { getAttendanceHistory, getCourseAttendance, saveAttendance } from '../../api/attendance.api';
 import usePeriodStore from '../../store/periodStore';
 
 const STATUS_META = {
@@ -12,6 +12,9 @@ const STATUS_META = {
   absent: { label: 'Ausente', icon: 'cancel', active: 'border-red-500 bg-red-50 text-red-700' },
   excused: { label: 'Justificada', icon: 'fact_check', active: 'border-amber-500 bg-amber-50 text-amber-700' },
 };
+
+const ATTENDANCE_CODES = { P: 'present', T: 'late', A: 'absent', E: 'excused' };
+const historyDateFormatter = new Intl.DateTimeFormat('es-DO', { dateStyle: 'long', timeZone: 'UTC' });
 
 function filterCourses(courses = [], yearId = null) {
   return courses.filter((course) => !yearId || Number(course.academic_year_id) === Number(yearId));
@@ -64,6 +67,8 @@ function AttendanceWorkspace({ sectionId, subjectId }) {
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [draft, setDraft] = useState({});
   const [message, setMessage] = useState(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const view = searchParams.get('vista') === 'historial' ? 'history' : 'daily';
   const { data: courseData, isLoading: loadingCourses } = useQuery({ queryKey: ['courses'], queryFn: getCourses, staleTime: 5 * 60_000 });
   const courses = useMemo(() => filterCourses(courseData?.courses, selectedPeriod?.academic_year_id), [courseData, selectedPeriod?.academic_year_id]);
   const selectedCourse = courses.find((course) => String(course.section_id) === String(sectionId) && String(course.subject_id) === String(subjectId));
@@ -88,13 +93,28 @@ function AttendanceWorkspace({ sectionId, subjectId }) {
     mutationFn: async () => Promise.all(changed.map((record) => saveAttendance(record.student_id, subjectId, date, draft[record.student_id] || 'present'))),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['attendance', sectionId, subjectId, date] }); setMessage({ type: 'success', text: 'Asistencia guardada correctamente.' }); },
     onError: (error) => setMessage({ type: 'error', text: error?.response?.data?.message || 'No se pudo guardar la asistencia.' }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['attendanceHistory', sectionId, subjectId] }),
   });
 
   return (
     <DashboardLayout>
       <Link to="/docente/attendance" className="mb-4 inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-900"><span className="material-symbols-outlined text-[17px]">arrow_back</span>Volver a los cursos</Link>
-      <PageHeading description="Registra la asistencia diaria para esta materia y sección." />
-      <section className="mb-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between"><div><p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Curso seleccionado</p><h2 className="mt-1 text-lg font-extrabold text-slate-900">{selectedCourse ? `${selectedCourse.grade_name} · Sección ${selectedCourse.section_name}` : 'Cargando curso...'}</h2><p className="mt-1 text-sm font-bold text-indigo-600">{selectedCourse?.subject_name}</p><p className="mt-1 text-xs font-semibold text-slate-500">{selectedPeriod?.name} · {selectedCourse?.year_label}</p></div><label className="w-full text-xs font-extrabold uppercase tracking-wider text-slate-500 md:w-72">Fecha<input type="date" value={date} min={selectedPeriod?.start_date} max={selectedPeriod?.end_date} onChange={(event) => setDate(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-800 outline-none focus:border-indigo-500" /></label></div></section>
+      <PageHeading description={view === 'daily' ? 'Registra la asistencia diaria para esta materia y sección.' : 'Consulta las asistencias guardadas de este curso.'} />
+      <div role="group" aria-label="Vista de asistencia" className="mb-4 inline-flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-white p-1">
+        {[['daily', 'Registro diario'], ['history', 'Historial de asistencia']].map(([value, label]) => (
+          <button key={value} type="button" aria-pressed={view === value} onClick={() => {
+            const next = new URLSearchParams(searchParams);
+            if (value === 'history') next.set('vista', 'historial');
+            else next.delete('vista');
+            setSearchParams(next);
+          }}
+            className={`rounded-md px-4 py-2 text-sm font-bold ${view === value ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-50'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <section className="mb-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between"><div><p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Curso seleccionado</p><h2 className="mt-1 text-lg font-extrabold text-slate-900">{selectedCourse ? `${selectedCourse.grade_name} · Sección ${selectedCourse.section_name}` : 'Cargando curso...'}</h2><p className="mt-1 text-sm font-bold text-indigo-600">{selectedCourse?.subject_name}</p><p className="mt-1 text-xs font-semibold text-slate-500">{view === 'daily' && selectedPeriod?.name ? `${selectedPeriod.name} · ` : ''}{selectedCourse?.year_label}</p></div>{view === 'daily' && <label className="w-full text-xs font-extrabold uppercase tracking-wider text-slate-500 md:w-72">Fecha<input type="date" value={date} min={selectedPeriod?.start_date} max={selectedPeriod?.end_date} onChange={(event) => setDate(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-800 outline-none focus:border-indigo-500" /></label>}</div></section>
+      {view === 'history' ? <AttendanceHistory key={`${sectionId}-${subjectId}`} sectionId={sectionId} subjectId={subjectId} /> : <>
       {!periodOpen && <div className="mb-4 rounded-lg border border-indigo-100 bg-indigo-50 px-4 py-3 text-sm font-bold text-indigo-700">Este período todavía no está activo o ya finalizó. La asistencia permanece en modo consulta.</div>}
       {message && <div className={`mb-4 rounded-lg border px-4 py-3 text-sm font-bold ${message.type === 'success' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-red-200 bg-red-50 text-red-700'}`}>{message.text}</div>}
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -102,7 +122,86 @@ function AttendanceWorkspace({ sectionId, subjectId }) {
         {attendance.isLoading ? <EmptyPanel text="Cargando estudiantes..." icon="progress_activity" spinning borderless /> : attendance.isError ? <EmptyPanel text={attendance.error?.response?.data?.message || 'No se pudo cargar la asistencia.'} icon="error" danger borderless /> : records.length === 0 ? <EmptyPanel text="No hay estudiantes activos en esta sección." icon="group_off" borderless /> : <div className="divide-y divide-slate-100">{records.map((record, index) => <div key={record.student_id} className="flex flex-col gap-4 px-5 py-4 lg:flex-row lg:items-center lg:justify-between"><div className="flex items-center gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-xs font-extrabold text-slate-500">{String(index + 1).padStart(2, '0')}</span><div><p className="font-bold text-slate-900">{record.student_name}</p><p className="text-xs text-slate-400">Registro diario</p></div></div><div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{Object.entries(STATUS_META).map(([status, meta]) => <button key={status} type="button" onClick={() => setDraft((current) => ({ ...current, [record.student_id]: status }))} className={`flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold transition ${draft[record.student_id] === status ? meta.active : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}><span className="material-symbols-outlined text-[17px]">{meta.icon}</span>{meta.label}</button>)}</div></div>)}</div>}
         <footer className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-5 py-4"><p className="text-xs font-semibold text-slate-500">{periodOpen ? `${changed.length} cambios pendientes` : 'Período fuera de fecha'}</p><button type="button" disabled={!periodOpen || changed.length === 0 || saveMutation.isPending} onClick={() => saveMutation.mutate()} className="rounded-lg bg-slate-950 px-5 py-3 text-sm font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-40">{saveMutation.isPending ? 'Guardando...' : 'Guardar asistencia'}</button></footer>
       </section>
+      </>}
     </DashboardLayout>
+  );
+}
+
+function AttendanceHistory({ sectionId, subjectId }) {
+  const [page, setPage] = useState(1);
+  const [date, setDate] = useState(null);
+  const days = useQuery({
+    queryKey: ['attendanceHistory', sectionId, subjectId, 'days', page],
+    queryFn: () => getAttendanceHistory(sectionId, subjectId, { page }),
+  });
+  const detail = useQuery({
+    queryKey: ['attendanceHistory', sectionId, subjectId, 'day', date],
+    queryFn: () => getAttendanceHistory(sectionId, subjectId, { date }),
+    enabled: Boolean(date),
+  });
+  const current = date ? detail : days;
+  if (current.isLoading) return <EmptyPanel text="Cargando asistencias guardadas…" icon="progress_activity" spinning />;
+  if (current.isError) return (
+    <div>
+      {date && <button type="button" className="mb-3 text-sm font-bold text-indigo-700" onClick={() => setDate(null)}>Volver al historial</button>}
+      <EmptyPanel text={current.error?.response?.data?.message || 'No se pudo cargar el historial.'} icon="error" danger />
+    </div>
+  );
+
+  if (date) {
+    return (
+      <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
+        <header className="border-b border-slate-100 px-5 py-4">
+          <button type="button" className="text-xs font-bold text-indigo-700" onClick={() => setDate(null)}>← Volver al historial</button>
+          <h2 className="mt-2 font-extrabold text-slate-900">{historyDateFormatter.format(new Date(date))}</h2>
+        </header>
+        {detail.data.records.length === 0 ? <EmptyPanel text="No hay registros para este día." icon="event_busy" borderless /> : (
+          <ul className="divide-y divide-slate-100">
+            {detail.data.records.map((student) => {
+              const status = STATUS_META[ATTENDANCE_CODES[student.code]];
+              return (
+                <li key={student.student_id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+                  <div><p className="text-sm font-bold text-slate-900">{student.last_name}, {student.name}</p><p className="text-xs text-slate-500">{student.enrollment_no}</p></div>
+                  <span className={`rounded-md border px-2.5 py-1.5 text-xs font-bold ${status?.active || 'border-slate-200 text-slate-700'}`}>{status?.label || student.code}</span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    );
+  }
+
+  const entries = days.data?.data ?? [];
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
+      <h2 className="border-b border-slate-100 px-5 py-4 font-extrabold text-slate-900">Días con asistencia registrada</h2>
+      {entries.length === 0 ? <EmptyPanel text="Todavía no hay asistencias guardadas en este curso." icon="event_busy" borderless /> : (
+        <ul className="divide-y divide-slate-100">
+          {entries.map((entry) => (
+            <li key={entry.date}>
+              <button type="button" onClick={() => setDate(entry.date)} className="flex w-full flex-wrap items-center justify-between gap-3 px-5 py-4 text-left hover:bg-slate-50">
+                <span className="text-sm font-bold text-slate-900">{historyDateFormatter.format(new Date(entry.date))}</span>
+                <span className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                  <StatusCount tone="emerald" value={entry.present} label="presentes" />
+                  <StatusCount tone="sky" value={entry.late} label="tardanzas" />
+                  <StatusCount tone="red" value={entry.absent} label="ausentes" />
+                  <StatusCount tone="amber" value={entry.excused} label="justificadas" />
+                  <span className="text-indigo-700">Ver detalle →</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {(page > 1 || days.data?.next_page_url) && (
+        <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-5 py-4 text-sm font-semibold">
+          <button type="button" className="text-indigo-700 disabled:text-slate-400" disabled={page === 1} onClick={() => setPage(page - 1)}>Anterior</button>
+          <span className="text-slate-600">Página {page}</span>
+          <button type="button" className="text-indigo-700 disabled:text-slate-400" disabled={!days.data?.next_page_url} onClick={() => setPage(page + 1)}>Siguiente</button>
+        </div>
+      )}
+    </section>
   );
 }
 

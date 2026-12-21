@@ -44,16 +44,19 @@ class RecalculatePeriodGrade
         $c3 = $this->competencyCalc->calculate($scores, 3);
         $c4 = $this->competencyCalc->calculate($scores, 4);
 
-        // Every started activity needs all four scores. Completely blank activities stay pending.
+        // Each started activity requires a score for every competency it assesses.
         $activities = [];
+        $expected = [];
         foreach ($scores as $score) {
             if ($score['score'] !== null) {
-                $activities[$score['activity_id'] ?? 0][$score['competency_id']] = true;
+                $activityId = $score['activity_id'] ?? 0;
+                $activities[$activityId][$score['competency_id']] = true;
+                $expected[$activityId] = $score['expected_competencies'] ?? [1, 2, 3, 4];
             }
         }
         $incompleteActivity = false;
-        foreach ($activities as $competencies) {
-            if (array_diff([1, 2, 3, 4], array_keys($competencies)) !== []) {
+        foreach ($activities as $activityId => $competencies) {
+            if (array_diff($expected[$activityId], array_keys($competencies)) !== []) {
                 $incompleteActivity = true;
                 break;
             }

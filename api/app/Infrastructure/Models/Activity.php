@@ -12,13 +12,14 @@ class Activity extends Model
 
     protected $fillable = [
         'course_offering_id', 'period_id', 'activity_template_id', 'created_by',
-        'name', 'description', 'type', 'status', 'due_date', 'weight', 'weight_configured',
+        'name', 'description', 'type', 'status', 'due_date', 'weight', 'weight_configured', 'competency_ids',
     ];
 
     protected $casts = [
         'due_date' => 'date:Y-m-d',
         'weight'   => 'float',
         'weight_configured' => 'boolean',
+        'competency_ids' => 'array',
     ];
 
     protected $appends = [
@@ -37,6 +38,13 @@ class Activity extends Model
     public function getSectionIdAttribute(): ?int { return $this->courseOffering?->section_id; }
     public function getAcademicYearIdAttribute(): ?int { return $this->courseOffering?->section?->academic_year_id; }
     public function getIconAttribute(): string { return $this->template?->icon ?? 'assignment'; }
+
+    public const DEFAULT_COMPETENCIES = [1, 2, 3, 4];
+
+    public function assessedCompetencies(): array
+    {
+        return $this->competency_ids ?? self::DEFAULT_COMPETENCIES;
+    }
 
     public function user(): BelongsTo
     {

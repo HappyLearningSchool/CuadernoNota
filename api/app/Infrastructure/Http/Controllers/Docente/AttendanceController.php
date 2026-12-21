@@ -41,6 +41,37 @@ class AttendanceController extends Controller
         ]);
     }
 
+    public function history(Request $request, int $sectionId, int $subjectId): JsonResponse
+    {
+        abort_unless($this->teacherCanManageCourse($sectionId, $subjectId), 403,
+            'No tienes permiso para consultar la asistencia de este curso.');
+
+        $data = $request->validate([
+            'date' => 'sometimes|required|date_format:Y-m-d|before_or_equal:today',
+        ]);
+        $records = DB::table('attendances')
+            ->where('attendances.section_id', $sectionId)
+            ->where('attendances.subject_id', $subjectId)
+            ->where('attendances.date', '<=', now()->toDateString());
+
+        if (isset($data['date'])) {
+            return response()->json([
+                'records' => $records->where('attendances.date', $data['date'])
+                    ->join('students', 'students.id', '=', 'attendances.student_id')
+                    ->orderBy('students.last_name')->orderBy('students.name')->orderBy('students.id')
+                    ->get(['students.id as student_id', 'students.name', 'students.last_name',
+                        'students.enrollment_no', 'attendances.code']),
+            ]);
+        }
+
+        return response()->json($records->select('date')
+            ->selectRaw("COUNT(CASE WHEN code = 'P' THEN 1 END) AS present,
+                COUNT(CASE WHEN code = 'T' THEN 1 END) AS late,
+                COUNT(CASE WHEN code = 'A' THEN 1 END) AS absent,
+                COUNT(CASE WHEN code = 'E' THEN 1 END) AS excused")
+            ->groupBy('date')->orderByDesc('date')->simplePaginate(15));
+    }
+
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
